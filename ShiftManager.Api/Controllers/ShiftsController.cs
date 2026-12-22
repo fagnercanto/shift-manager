@@ -13,11 +13,12 @@ public class ShiftsController : ControllerBase
 {
     private readonly AppDbContext _context;
     private readonly IShiftOverlapService _overlapService;
-
-    public ShiftsController(AppDbContext context, IShiftOverlapService overlapService)
+    private readonly IShiftExcelService _excelService;
+    public ShiftsController(AppDbContext context, IShiftOverlapService overlapService, IShiftExcelService excelService)
     {
         _context = context;
         _overlapService = overlapService;
+        _excelService = excelService;
     }
 
     [HttpGet]
@@ -143,6 +144,48 @@ public class ShiftsController : ControllerBase
         return NoContent();
     }
 
+    [HttpPost("import")]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType(typeof(ShiftImportResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<ShiftImportResultDto>> Import(IFormFile? file)
+    {
+        if (file is null || file.Length == 0)
+            return BadRequest(new { message = "Debe seleccionar un archivo Excel (.xlsx)." });
+
+        if (!Path.GetExtension(file.FileName).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
+            return BadRequest(new { message = "Solo se permiten archivos con extensión .xlsx." });
+
+        try
+        {
+            await using var stream = file.OpenReadStream();
+            var result = await _excelService.ImportShiftsAsync(stream);
+            return Ok(result);
+        }
+        catch (InvalidDataException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+
+    [HttpGet("export")]
+    [ProducesResponseType(typeof(FileContentResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> Export(
+        [FromQuery] DateOnly? from,
+        [FromQuery] DateOnly? to)
+    {
+        if (from.HasValue && to.HasValue && from.Value > to.Value)
+            return BadRequest(new { message = "La fecha 'from' no puede ser posterior a la fecha 'to'." });
+
+        var content = await _excelService.ExportShiftsAsync(from, to);
+        var fileName = $"Turnos_Exportados_{DateTime.UtcNow:yyyyMMdd_HHmmss}.xlsx";
+
+        return File(
+            content,
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            fileName);
+    }
     private async Task<(ValidatedShift? Data, ActionResult? Error)> ValidateShiftAsync(
         int? employeeId,
         DateOnly? date,
