@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using ShiftManager.Api.Data;
 using ShiftManager.Api.DTOs;
 using ShiftManager.Api.Models;
+using ShiftManager.Api.Services;
 
 namespace ShiftManager.Api.Controllers;
 
@@ -11,10 +12,12 @@ namespace ShiftManager.Api.Controllers;
 public class ShiftsController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly IShiftOverlapService _overlapService;
 
-    public ShiftsController(AppDbContext context)
+    public ShiftsController(AppDbContext context, IShiftOverlapService overlapService)
     {
         _context = context;
+        _overlapService = overlapService;
     }
 
     [HttpGet]
@@ -75,67 +78,56 @@ public class ShiftsController : ControllerBase
     }
 
     [HttpPost]
+    [ProducesResponseType(typeof(ShiftResponseDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ShiftResponseDto>> Create(CreateShiftDto dto)
     {
-        if (dto.StartTime == dto.EndTime)
-            return BadRequest(new { message = "La hora de inicio y la hora de fin no pueden ser iguales." });
+        var (validated, error) = await ValidateShiftAsync(
+            dto.EmployeeId, dto.Date, dto.StartTime, dto.EndTime);
 
-        var employee = await _context.Employees.FindAsync(dto.EmployeeId);
-        if (employee is null)
-            return BadRequest(new { message = "El colaborador especificado no existe." });
+        if (validated is null)
+            return error!;
 
         var shift = new Shift
         {
-            EmployeeId = dto.EmployeeId,
-            Date = dto.Date,
-            StartTime = dto.StartTime,
-            EndTime = dto.EndTime
+            EmployeeId = validated.Employee.Id,
+            Date = validated.Date,
+            StartTime = validated.StartTime,
+            EndTime = validated.EndTime
         };
 
         _context.Shifts.Add(shift);
         await _context.SaveChangesAsync();
 
-        var response = new ShiftResponseDto(
-            shift.Id,
-            shift.EmployeeId,
-            employee.Name,
-            shift.Date,
-            shift.StartTime,
-            shift.EndTime);
-
-        return CreatedAtAction(nameof(GetById), new { id = shift.Id }, response);
+        return CreatedAtAction(nameof(GetById), new { id = shift.Id }, ToResponseDto(shift, validated.Employee.Name));
     }
 
     [HttpPut("{id:int}")]
+    [ProducesResponseType(typeof(ShiftResponseDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ShiftResponseDto>> Update(int id, UpdateShiftDto dto)
     {
-        if (dto.StartTime == dto.EndTime)
-            return BadRequest(new { message = "La hora de inicio y la hora de fin no pueden ser iguales." });
-
         var shift = await _context.Shifts.FindAsync(id);
         if (shift is null)
             return NotFound(new { message = "Turno no encontrado." });
 
-        var employee = await _context.Employees.FindAsync(dto.EmployeeId);
-        if (employee is null)
-            return BadRequest(new { message = "El colaborador especificado no existe." });
+        var (validated, error) = await ValidateShiftAsync(
+            dto.EmployeeId, dto.Date, dto.StartTime, dto.EndTime, excludeShiftId: id);
 
-        shift.EmployeeId = dto.EmployeeId;
-        shift.Date = dto.Date;
-        shift.StartTime = dto.StartTime;
-        shift.EndTime = dto.EndTime;
+        if (validated is null)
+            return error!;
+
+        shift.EmployeeId = validated.Employee.Id;
+        shift.Date = validated.Date;
+        shift.StartTime = validated.StartTime;
+        shift.EndTime = validated.EndTime;
 
         await _context.SaveChangesAsync();
 
-        var response = new ShiftResponseDto(
-            shift.Id,
-            shift.EmployeeId,
-            employee.Name,
-            shift.Date,
-            shift.StartTime,
-            shift.EndTime);
-
-        return Ok(response);
+        return Ok(ToResponseDto(shift, validated.Employee.Name));
     }
 
     [HttpDelete("{id:int}")]
@@ -150,4 +142,47 @@ public class ShiftsController : ControllerBase
 
         return NoContent();
     }
+
+    private async Task<(ValidatedShift? Data, ActionResult? Error)> ValidateShiftAsync(
+        int? employeeId,
+        DateOnly? date,
+        TimeOnly? startTime,
+        TimeOnly? endTime,
+        int? excludeShiftId = null)
+    {
+        if (employeeId is null || date is null || startTime is null || endTime is null)
+            return (null, BadRequest(new { message = "Todos los campos del turno son obligatorios." }));
+
+        var validEmployeeId = employeeId.Value;
+        var validDate = date.Value;
+        var validStartTime = startTime.Value;
+        var validEndTime = endTime.Value;
+
+        if (validDate == DateOnly.MinValue || validDate == DateOnly.MaxValue)
+            return (null, BadRequest(new { message = "La fecha especificada no es válida." }));
+
+        if (!ShiftOverlapService.HasValidDuration(validStartTime, validEndTime))
+            return (null, BadRequest(new { message = "La hora de inicio y la hora de fin no pueden ser iguales." }));
+
+        var employee = await _context.Employees.FindAsync(validEmployeeId);
+        if (employee is null)
+            return (null, BadRequest(new { message = "El colaborador especificado no existe." }));
+
+        var hasOverlap = await _overlapService.HasOverlapAsync(
+            validEmployeeId, validDate, validStartTime, validEndTime, excludeShiftId);
+
+        if (hasOverlap)
+            return (null, Conflict(new { message = "El turno se solapa con otro turno existente del colaborador." }));
+
+        return (new ValidatedShift(employee, validDate, validStartTime, validEndTime), null);
+    }
+
+    private static ShiftResponseDto ToResponseDto(Shift shift, string employeeName) =>
+        new(shift.Id, shift.EmployeeId, employeeName, shift.Date, shift.StartTime, shift.EndTime);
+
+    private sealed record ValidatedShift(
+        Employee Employee,
+        DateOnly Date,
+        TimeOnly StartTime,
+        TimeOnly EndTime);
 }

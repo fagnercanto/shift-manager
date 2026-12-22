@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using ShiftManager.Api.Data;
+using ShiftManager.Api.Services;
+using ShiftManager.Api.Middleware;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -9,8 +11,14 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.Services.AddScoped<IShiftOverlapService, ShiftOverlapService>();
+
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddProblemDetails();
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
 {

@@ -12,15 +12,15 @@ public record ShiftResponseDto(
 );
 
 public record CreateShiftDto(
-    [Required] int EmployeeId,
-    [Required] DateOnly Date,
-    [Required] TimeOnly StartTime,
-    [Required] TimeOnly EndTime
+    [Required] int? EmployeeId,
+    [Required] DateOnly? Date,
+    [Required] TimeOnly? StartTime,
+    [Required] TimeOnly? EndTime
 );
 
 public record UpdateShiftDto(
-    [Required] int EmployeeId,
-    [Required] DateOnly Date,
-    [Required] TimeOnly StartTime,
-    [Required] TimeOnly EndTime
+    [Required] int? EmployeeId,
+    [Required] DateOnly? Date,
+    [Required] TimeOnly? StartTime,
+    [Required] TimeOnly? EndTime
 );
