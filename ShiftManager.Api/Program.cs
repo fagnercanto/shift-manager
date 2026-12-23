@@ -22,6 +22,7 @@ builder.Services.AddHttpClient<IHolidayService, HolidayService>(client =>
     client.BaseAddress = new Uri("https://date.nager.at/");
     client.Timeout = TimeSpan.FromSeconds(5);
 });
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
@@ -33,7 +34,17 @@ builder.Services.AddCors(options =>
             .WithExposedHeaders("Content-Disposition");
     });
 });
+
 var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    if (db.Database.IsRelational())
+    {
+        db.Database.Migrate();
+    }
+}
 
 app.UseExceptionHandler();
 
@@ -44,11 +55,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-
 app.UseCors("AllowFrontend");
-
 app.UseAuthorization();
-
 app.MapControllers();
-
 app.Run();

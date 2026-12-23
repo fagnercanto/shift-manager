@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: shiftmanager-postgres
+    environment:
+      POSTGRES_DB: shiftmanager
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - shiftmanager_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d shiftmanager"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ./ShiftManager.Api
+      dockerfile: Dockerfile
+    container_name: shiftmanager-api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=shiftmanager;Username=postgres;Password=postgres
+    ports:
+      - "5007:8080"
+
+  web:
+    build:
+      context: ./shift-manager-web
+      dockerfile: Dockerfile
+    container_name: shiftmanager-web
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  shiftmanager_pgdata:
