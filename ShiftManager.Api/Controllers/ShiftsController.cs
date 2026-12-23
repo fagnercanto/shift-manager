@@ -14,11 +14,13 @@ public class ShiftsController : ControllerBase
     private readonly AppDbContext _context;
     private readonly IShiftOverlapService _overlapService;
     private readonly IShiftExcelService _excelService;
-    public ShiftsController(AppDbContext context, IShiftOverlapService overlapService, IShiftExcelService excelService)
+    private readonly IHolidayService _holidayService;
+    public ShiftsController(AppDbContext context, IShiftOverlapService overlapService, IShiftExcelService excelService, IHolidayService holidayService)
     {
         _context = context;
         _overlapService = overlapService;
         _excelService = excelService;
+        _holidayService = holidayService;
     }
 
     [HttpGet]
@@ -53,7 +55,8 @@ public class ShiftsController : ControllerBase
                 s.EndTime))
             .ToListAsync();
 
-        return Ok(shifts);
+        var enrichedShifts = await EnrichWithHolidaysAsync(shifts, HttpContext.RequestAborted);
+        return Ok(enrichedShifts);
     }
 
     [HttpGet("{id:int}")]
@@ -74,8 +77,8 @@ public class ShiftsController : ControllerBase
 
         if (shift is null)
             return NotFound(new { message = "Turno no encontrado." });
-
-        return Ok(shift);
+        var enrichedShift = (await EnrichWithHolidaysAsync([shift], HttpContext.RequestAborted))[0];
+        return Ok(enrichedShift);
     }
 
     [HttpPost]
@@ -228,4 +231,63 @@ public class ShiftsController : ControllerBase
         DateOnly Date,
         TimeOnly StartTime,
         TimeOnly EndTime);
+
+    private async Task<List<ShiftResponseDto>> EnrichWithHolidaysAsync(
+    IReadOnlyList<ShiftResponseDto> shifts,
+    CancellationToken cancellationToken = default)
+    {
+        if (shifts.Count == 0)
+            return [];
+
+        var employeeIds = shifts.Select(s => s.EmployeeId).Distinct().ToList();
+
+        var countriesByEmployee = await _context.Employees
+            .AsNoTracking()
+            .Where(e => employeeIds.Contains(e.Id))
+            .ToDictionaryAsync(e => e.Id, e => e.CountryCode, cancellationToken);
+
+        var pairs = shifts
+            .Where(s => countriesByEmployee.ContainsKey(s.EmployeeId))
+            .Select(s => (CountryCode: countriesByEmployee[s.EmployeeId], s.Date.Year))
+            .Distinct()
+            .ToList();
+
+        var lookupTasks = pairs.Select(async pair =>
+        {
+            var result = await _holidayService.GetPublicHolidaysAsync(
+                pair.CountryCode,
+                pair.Year,
+                cancellationToken);
+
+            var byDate = result.Holidays
+                .GroupBy(h => h.Date)
+                .ToDictionary(
+                    g => g.Key,
+                    g => string.Join(" / ", g.Select(x => x.LocalName).Distinct()));
+
+            return (pair.CountryCode, pair.Year, ByDate: byDate);
+        });
+
+        var holidayMaps = (await Task.WhenAll(lookupTasks))
+            .ToDictionary(x => (x.CountryCode, x.Year), x => x.ByDate);
+
+        return shifts.Select(shift =>
+        {
+            if (!countriesByEmployee.TryGetValue(shift.EmployeeId, out var countryCode))
+                return shift;
+
+            if (!holidayMaps.TryGetValue((countryCode, shift.Date.Year), out var byDate))
+                return shift;
+
+            if (!byDate.TryGetValue(shift.Date, out var holidayName))
+                return shift;
+
+            return shift with
+            {
+                IsHoliday = true,
+                HolidayName = holidayName
+            };
+        }).ToList();
+    }
+
 }

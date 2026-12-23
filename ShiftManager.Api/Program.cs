@@ -15,7 +15,13 @@ builder.Services.AddScoped<IShiftOverlapService, ShiftOverlapService>();
 builder.Services.AddScoped<IShiftExcelService, ShiftExcelService>();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
+builder.Services.AddMemoryCache();
 
+builder.Services.AddHttpClient<IHolidayService, HolidayService>(client =>
+{
+    client.BaseAddress = new Uri("https://date.nager.at/");
+    client.Timeout = TimeSpan.FromSeconds(5);
+});
 var app = builder.Build();
 
 app.UseExceptionHandler();

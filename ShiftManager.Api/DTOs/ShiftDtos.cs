@@ -2,15 +2,6 @@
 
 namespace ShiftManager.Api.DTOs;
 
-public record ShiftResponseDto(
-    int Id,
-    int EmployeeId,
-    string EmployeeName,
-    DateOnly Date,
-    TimeOnly StartTime,
-    TimeOnly EndTime
-);
-
 public record CreateShiftDto(
     [Required] int? EmployeeId,
     [Required] DateOnly? Date,
