@@ -1,0 +1,106 @@
+<div class="page-header">
+  <h1>Gestión de Colaboradores</h1>
+</div>
+
+@if (errorMessage()) {
+  <div class="alert alert-error">{{ errorMessage() }}</div>
+}
+
+@if (successMessage()) {
+  <div class="alert alert-success">{{ successMessage() }}</div>
+}
+
+<section class="card">
+  <h2>{{ editingId() ? 'Editar colaborador' : 'Nuevo colaborador' }}</h2>
+
+  <form [formGroup]="form" (ngSubmit)="onSubmit()">
+    <div class="form-grid">
+      <div class="field">
+        <label for="emp-name">Nombre completo</label>
+        <input
+          id="emp-name"
+          type="text"
+          formControlName="name"
+          placeholder="Ej.: Carlos Méndez"
+        />
+      </div>
+
+      <div class="field">
+        <label for="emp-email">Correo electrónico</label>
+        <input
+          id="emp-email"
+          type="email"
+          formControlName="email"
+          placeholder="carlos@empresa.com"
+        />
+      </div>
+
+      <div class="field">
+        <label for="emp-country">País (ISO 2 letras)</label>
+        <input
+          id="emp-country"
+          type="text"
+          maxlength="2"
+          formControlName="countryCode"
+          placeholder="ES, BR, AR..."
+        />
+      </div>
+    </div>
+
+    <div class="actions-row">
+      <button type="submit" class="btn btn-primary" [disabled]="saving() || form.invalid">
+        {{ saving() ? 'Guardando...' : (editingId() ? 'Actualizar' : 'Guardar colaborador') }}
+      </button>
+
+      @if (editingId()) {
+        <button type="button" class="btn btn-secondary" (click)="cancelEdit()">
+          Cancelar edición
+        </button>
+      }
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Listado de colaboradores ({{ employees().length }})</h2>
+
+  @if (loading()) {
+    <p class="empty-state">Cargando colaboradores...</p>
+  } @else if (employees().length === 0) {
+    <p class="empty-state">No hay colaboradores registrados todavía.</p>
+  } @else {
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Nombre</th>
+            <th>Email</th>
+            <th>País</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (emp of employees(); track emp.id) {
+            <tr>
+              <td>#{{ emp.id }}</td>
+              <td>{{ emp.name }}</td>
+              <td>{{ emp.email }}</td>
+              <td><span class="badge badge-country">{{ emp.countryCode }}</span></td>
+              <td>
+                <div class="cell-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="startEdit(emp)">
+                    Editar
+                  </button>
+                  <button type="button" class="btn btn-danger btn-sm" (click)="deleteEmployee(emp)">
+                    Eliminar
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>

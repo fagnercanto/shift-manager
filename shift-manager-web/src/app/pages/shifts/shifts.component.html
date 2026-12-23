@@ -1,0 +1,209 @@
+<div class="page-header">
+  <h1>Gestión de Turnos</h1>
+</div>
+
+@if (errorMessage()) {
+  <div class="alert alert-error">{{ errorMessage() }}</div>
+}
+
+@if (successMessage()) {
+  <div class="alert alert-success">{{ successMessage() }}</div>
+}
+
+<section class="card">
+  <h2>{{ editingId() ? 'Editar turno' : 'Nuevo turno' }}</h2>
+
+  @if (holidayPreview()) {
+    <div class="alert alert-warning">
+      Atención: la fecha seleccionada corresponde a un día festivo ({{ holidayPreview() }}).
+    </div>
+  }
+
+  @if (holidayServiceDown()) {
+    <div class="alert alert-warning">
+      Aviso: el servicio externo de feriados no está disponible en este momento. Puede continuar operando con normalidad.
+    </div>
+  }
+
+  <form [formGroup]="form" (ngSubmit)="onSubmit()">
+    <div class="form-grid">
+      <div class="field">
+        <label for="shift-emp">Colaborador</label>
+        <select id="shift-emp" formControlName="employeeId">
+          <option value="">Seleccione un colaborador...</option>
+          @for (emp of employees(); track emp.id) {
+            <option [value]="emp.id">{{ emp.name }} ({{ emp.countryCode }})</option>
+          }
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="shift-date">Fecha</label>
+        <input id="shift-date" type="date" formControlName="date" />
+      </div>
+
+      <div class="field">
+        <label for="shift-start">Hora inicio</label>
+        <input id="shift-start" type="time" formControlName="startTime" />
+      </div>
+
+      <div class="field">
+        <label for="shift-end">Hora fin</label>
+        <input id="shift-end" type="time" formControlName="endTime" />
+      </div>
+    </div>
+
+    <p class="muted-note">
+      Para turnos nocturnos, indique una hora de fin menor que la hora de inicio (por ejemplo, 22:00 a 06:00).
+    </p>
+
+    <div class="actions-row">
+      <button type="submit" class="btn btn-primary" [disabled]="saving() || form.invalid">
+        {{ saving() ? 'Guardando...' : (editingId() ? 'Actualizar turno' : 'Guardar turno') }}
+      </button>
+
+      @if (editingId()) {
+        <button type="button" class="btn btn-secondary" (click)="cancelEdit()">
+          Cancelar edición
+        </button>
+      }
+    </div>
+  </form>
+</section>
+
+<section class="card">
+  <h2>Importar y Exportar Excel (.xlsx)</h2>
+
+  <div class="excel-toolbar">
+    <div class="file-upload-group">
+      <input
+        #fileInput
+        type="file"
+        accept=".xlsx"
+        (change)="onFileSelected($event)"
+      />
+      <button
+        type="button"
+        class="btn btn-primary"
+        [disabled]="!selectedFile() || importing()"
+        (click)="importExcel(fileInput)"
+      >
+        {{ importing() ? 'Importando...' : 'Importar turnos' }}
+      </button>
+    </div>
+
+    <button
+      type="button"
+      class="btn btn-secondary"
+      [disabled]="exporting()"
+      (click)="exportExcel()"
+    >
+      {{ exporting() ? 'Exportando...' : 'Exportar Excel (según fechas filtradas)' }}
+    </button>
+  </div>
+
+  @if (importResult(); as report) {
+    <div class="import-report">
+      <div class="import-stats">
+        <span class="badge badge-country">Total filas: {{ report.totalRows }}</span>
+        <span class="badge badge-night">Importados: {{ report.importedCount }}</span>
+        <span class="badge badge-holiday">Con error: {{ report.failedCount }}</span>
+      </div>
+
+      @if (report.errors.length > 0) {
+        <strong>Detalle de filas rechazadas:</strong>
+        <ul class="error-list">
+          @for (item of report.errors; track item.rowNumber) {
+            <li>Fila {{ item.rowNumber }}: {{ item.reason }}</li>
+          }
+        </ul>
+      }
+    </div>
+  }
+</section>
+
+<section class="card">
+  <h2>Filtros y Listado de Turnos ({{ shifts().length }})</h2>
+
+  <form [formGroup]="filterForm" (ngSubmit)="applyFilters()" style="margin-bottom: 18px;">
+    <div class="form-grid">
+      <div class="field">
+        <label for="filter-emp">Colaborador</label>
+        <select id="filter-emp" formControlName="employeeId">
+          <option value="">Todos los colaboradores</option>
+          @for (emp of employees(); track emp.id) {
+            <option [value]="emp.id">{{ emp.name }}</option>
+          }
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="filter-from">Desde</label>
+        <input id="filter-from" type="date" formControlName="from" />
+      </div>
+
+      <div class="field">
+        <label for="filter-to">Hasta</label>
+        <input id="filter-to" type="date" formControlName="to" />
+      </div>
+
+      <div class="actions-row" style="margin-top: 0;">
+        <button type="submit" class="btn btn-primary">Filtrar</button>
+        <button type="button" class="btn btn-secondary" (click)="clearFilters()">Limpiar</button>
+      </div>
+    </div>
+  </form>
+
+  @if (loading()) {
+    <p class="empty-state">Cargando turnos...</p>
+  } @else if (shifts().length === 0) {
+    <p class="empty-state">No se encontraron turnos con los criterios seleccionados.</p>
+  } @else {
+    <div class="table-wrapper">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Colaborador</th>
+            <th>Fecha</th>
+            <th>Horario</th>
+            <th>Feriado</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (shift of shifts(); track shift.id) {
+            <tr [class.holiday-row]="shift.isHoliday">
+              <td>#{{ shift.id }}</td>
+              <td>{{ shift.employeeName }}</td>
+              <td>{{ shift.date }}</td>
+              <td>
+                {{ formatTime(shift.startTime) }} – {{ formatTime(shift.endTime) }}
+                @if (isOvernight(shift)) {
+                  <span class="badge badge-night">Nocturno</span>
+                }
+              </td>
+              <td>
+                @if (shift.isHoliday) {
+                  <span class="badge badge-holiday">{{ shift.holidayName || 'Feriado' }}</span>
+                } @else {
+                  <span style="color: var(--muted);">—</span>
+                }
+              </td>
+              <td>
+                <div class="cell-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="startEdit(shift)">
+                    Editar
+                  </button>
+                  <button type="button" class="btn btn-danger btn-sm" (click)="deleteShift(shift)">
+                    Eliminar
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</section>
